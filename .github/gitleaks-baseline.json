@@ -1,0 +1,57 @@
+[
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "01b4a7117109f0afc52553c036c1e39538fd43e630c60961866fbecbd04f375f"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "2b08b8958047a01aa6a84b927a7d94019bd491cdd38dc4a5d455004c25f49232"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "49ff7b86732e6e93b9ab06d0547b9bbbc2877b3aed5c0552ee3c6f1d2f505557"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "a2b274011e4c7695491f35def9e0e5c5f44e6cf030afcd6ff6803bc496591829"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "ac27f0974684f3ae2b0d094b670f85b5d565d5ea085499c1f65ac85b3177eee6"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "ba613d9af96447d04b0879d0a777c099b69512982f323c10eb37fe66a36e2fa5"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "c6f71ffe3bce00df4ee7dd4b4f13fc80af1592ba1cf3ca7dcdd9039e7700e8c9"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "c9351f38ba6b974e20b8105f3ceaeaa752a9bf332efa55245b71fbccc4532f8e"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "c9c09c7f8a809f2adf7b3e5cf7ec13aa3ad4be32350411f19e48fc68445ead58"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/sample.txt",
+    "sha256": "f7c17eb7920155e0adfc469d9a371995dd665c7cd067d61ecba1632994e41be9"
+  },
+  {
+    "rule": "generic-api-key",
+    "file": "tests/test_bg_core.js",
+    "sha256": "23e9efa3ced6e70c7f2dbe0d08295f18f94b0cbd5c6026677e3bc51897ee31f2"
+  }
+]

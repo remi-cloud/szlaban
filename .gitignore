@@ -9,3 +9,9 @@ tests/package-lock.json
 /tmp/
 .DS_Store
 docs/screenshots/screenshot-year.png
+
+# Prevent committing secrets and local databases
+*.key
+master.key
+*.pem
+*.db

@@ -219,6 +219,8 @@ def _read_entry(zf, info, state, budget):
 def analyze(data, filename="", seconds=8.0):
     budget = Budget(seconds)
     res = {"size": len(data), "name": (filename or "")[:120]}
+    # SHA-256 jest identyfikatorem kanonicznym. MD5/SHA-1 tylko do wyswietlenia
+    # i korelacji z VirusTotal — nie chronia sekretow (docs/crypto-inventory.md).
     res["sha256"] = hashlib.sha256(data).hexdigest()
     res["sha1"] = hashlib.sha1(data).hexdigest()
     res["md5"] = hashlib.md5(data).hexdigest()

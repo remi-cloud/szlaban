@@ -3,8 +3,11 @@
 # Copyright (C) 2026 Robi (@robi44610)
 """blueteam.py - Blue Team (tylko obrona): pulapki-wabiki (honeytokens/canary) i puste aliasy (decoys).
 
-* Pulapki uzytkownika: losowy identyfikator + klucz podgladu. Na serwerze trzymamy tylko skrot SHA-256
-  klucza. Trafienie zapisuje: czas, User-Agent (max 160 znakow), IP i sciezke (max 100 znakow).
+* Pulapki uzytkownika: losowy identyfikator + klucz podgladu. Na serwerze trzymamy tylko HMAC-SHA512
+  klucza (libsodium, klucz z crypto_kdf). Stare skroty SHA-256 sa nadal weryfikowane i przy udanym
+  podgladzie wymieniane na HMAC. Trafienie zapisuje: czas, User-Agent (max 160 znakow), IP i sciezke.
+* Zapis na dysk: rekordy szyfrowane AEAD XChaCha20-Poly1305-IETF (osobny nonce 24 B, AD wiaze
+  szyfrogram z id pulapki i wersja klucza). Bez SZLABAN_MASTER_KEY nic wrazliwego nie idzie na dysk.
 * Puste aliasy (decoys) Szlabanu: typowo skanowane sciezki (/.env, /.git/config, /wp-login.php ...)
   zwracaja wiarygodna, ale PUSTA/falszywa tresc. Wszystkie wartosci zawieraja znacznik "SZLD"
   (szlaban decoy) i nic nie otwieraja. Klucze/adresy w wabikach to aliasy na /t/d-<nazwa>, wiec ich
@@ -21,10 +24,13 @@ import random
 import re
 import secrets
 import string
+import sys
 import tempfile
 import threading
 import time
 from collections import deque
+
+import szcrypto
 
 DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(tempfile.gettempdir(), "szlaban-data")
 DATA_FILE = os.path.join(DATA_DIR, "blueteam.json")
@@ -38,35 +44,120 @@ _lock = threading.Lock()
 _tarpit = threading.BoundedSemaphore(8)
 _rate = {}   # (kategoria, ip) -> deque[czas]
 _db = None
+_store_locked = False   # plik zaszyfrowany, ktorego nie umiemy odczytac - nie nadpisujemy
+_legacy_plain = False   # stary jawny JSON; wolno odczytac, zapis tylko po zaszyfrowaniu
 GIF = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
        b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
 
 
+def _empty_db():
+    return {"tokens": {}, "decoys": []}
+
+
+def _is_encrypted_store(obj):
+    return isinstance(obj, dict) and obj.get("enc") == szcrypto.ENC_VERSION and obj.get("alg") == szcrypto.ALG
+
+
+def _decrypt_store(obj):
+    tokens, decoys = {}, []
+    raw_tokens = obj.get("tokens") or {}
+    if not isinstance(raw_tokens, dict):
+        raise szcrypto.CryptoError("bad_tokens")
+    for tid, blob in raw_tokens.items():
+        header = szcrypto._blob_header(blob)
+        _ver, _alg, kid = szcrypto.parse_header(header)
+        pt = szcrypto.decrypt(blob, szcrypto.token_ad(tid, kid))
+        rec = json.loads(pt.decode("utf-8"))
+        if not isinstance(rec, dict):
+            raise szcrypto.CryptoError("bad_record")
+        tokens[tid] = rec
+    blob = obj.get("decoys")
+    if blob:
+        header = szcrypto._blob_header(blob)
+        _ver, _alg, kid = szcrypto.parse_header(header)
+        pt = szcrypto.decrypt(blob, szcrypto.decoys_ad(kid))
+        decoys = json.loads(pt.decode("utf-8"))
+        if not isinstance(decoys, list):
+            raise szcrypto.CryptoError("bad_decoys")
+    return {"tokens": tokens, "decoys": decoys}
+
+
+def _encrypt_store(db):
+    kid = szcrypto.current_kid()
+    out = {"enc": szcrypto.ENC_VERSION, "alg": szcrypto.ALG, "kid": kid, "tokens": {}}
+    for tid, rec in db.get("tokens", {}).items():
+        payload = json.dumps(rec, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        out["tokens"][tid] = szcrypto.encrypt(payload, szcrypto.token_ad(tid, kid), kid)
+    decoys = db.get("decoys") or []
+    payload = json.dumps(decoys, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    out["decoys"] = szcrypto.encrypt(payload, szcrypto.decoys_ad(kid), kid)
+    return out
+
+
 def _load():
-    global _db
+    global _db, _store_locked, _legacy_plain
     if _db is None:
+        _store_locked = False
+        _legacy_plain = False
         try:
             with open(DATA_FILE, encoding="utf-8") as f:
-                _db = json.load(f)
-            if not isinstance(_db, dict):
+                raw = json.load(f)
+            if not isinstance(raw, dict):
                 raise ValueError
         except (OSError, ValueError):
-            _db = {}
+            _db = _empty_db()
+            return _db
+        if _is_encrypted_store(raw):
+            try:
+                _db = _decrypt_store(raw)
+            except (szcrypto.CryptoError, ValueError, UnicodeDecodeError, TypeError):
+                print("ERROR: cannot decrypt Blue Team store; leaving file unchanged.",
+                      file=sys.stderr, flush=True)
+                _store_locked = True
+                _db = _empty_db()
+                return _db
+        else:
+            _db = raw
+            _legacy_plain = True
         _db.setdefault("tokens", {})
         _db.setdefault("decoys", [])
+        if _legacy_plain and szcrypto.master_key_configured():
+            _save()   # migracja leniwa: stary jawny plik -> AEAD
     return _db
 
 
 def _save():
+    if _store_locked:
+        return False
+    if not szcrypto.master_key_configured():
+        return False   # fail safe: nigdy nie zapisujemy wrazliwych danych jawnie
     try:
+        blob = _encrypt_store(_db)
         os.makedirs(DATA_DIR, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=DATA_DIR, prefix=".bt-", suffix=".json")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(_db, f, ensure_ascii=False, separators=(",", ":"))
+            json.dump(blob, f, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, DATA_FILE)
+        global _legacy_plain
+        _legacy_plain = False
         return True
-    except OSError:
+    except (OSError, szcrypto.CryptoError, TypeError, ValueError):
         return False
+
+
+def reencrypt_store():
+    """Odczyt (stary jawny albo AEAD dowolnym znanym kid) i zapis biezacym kluczem. Zwraca liczbe rekordow albo None."""
+    global _db, _store_locked, _legacy_plain
+    with _lock:
+        _db = None
+        _store_locked = False
+        _legacy_plain = False
+        db = _load()
+        if _store_locked:
+            return None
+        if not _save():
+            return None
+        return len(db.get("tokens") or {}) + 1
 
 
 def persistent():
@@ -100,8 +191,30 @@ def clean(s, n):
     return re.sub(r"[\x00-\x1f\x7f]", "", str(s or ""))[:n]
 
 
-def _khash(key):
+def _khash_legacy(key):
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _khash(key):
+    """HMAC-SHA512 klucza podgladu. Bez klucza glownego (tylko RAM) zostaje SHA-256."""
+    if szcrypto.master_key_configured():
+        mac = szcrypto.hmac_sha512(key, szcrypto.current_kid())
+        return szcrypto.format_mac(mac, szcrypto.current_kid())
+    return _khash_legacy(key)
+
+
+def _kverify(stored, key):
+    """Zwraca (ok, needs_rehash). Weryfikacja HMAC jest staloczasowa."""
+    if not isinstance(stored, str) or not isinstance(key, str):
+        return False, False
+    if stored.startswith("hmac512:") or stored.startswith("v"):
+        ok, stale, _kid = szcrypto.verify_mac(key, stored)
+        return ok, stale
+    # migracja: stary SHA-256 (64 hex)
+    if len(stored) == 64 and all(c in "0123456789abcdef" for c in stored):
+        ok = hmac.compare_digest(stored, _khash_legacy(key))
+        return ok, ok and szcrypto.master_key_configured()
+    return False, False
 
 
 # ---------- pulapki uzytkownika ----------
@@ -122,8 +235,14 @@ def _auth(tid, key):
     if not (isinstance(tid, str) and TOKEN_RE.match(tid) and isinstance(key, str) and KEY_RE.match(key)):
         return None
     t = _load()["tokens"].get(tid)
-    if not t or not hmac.compare_digest(t["kh"], _khash(key)):
+    if not t:
         return None
+    ok, rehash = _kverify(t.get("kh"), key)
+    if not ok:
+        return None
+    if rehash:
+        t["kh"] = _khash(key)
+        _save()
     return t
 
 

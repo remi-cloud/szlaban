@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Robi (@robi44610)
-# Szlaban – obraz kontenera. Tylko biblioteka standardowa Pythona, bez pip.
+# Szlaban – obraz kontenera. PyNaCl + libsodium do szyfrowania magazynu Blue Team.
 FROM python:3-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,12 +9,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
 
 WORKDIR /app
-COPY server.py scanner.py forensics.py mdlite.py zgody.py binance_relay.py re_static.py blueteam.py Dockerfile .dockerignore .gitignore /app/
+COPY requirements.txt /app/
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libsodium23 \
+    && pip install --no-cache-dir -r /app/requirements.txt \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY server.py scanner.py forensics.py mdlite.py zgody.py binance_relay.py re_static.py blueteam.py szcrypto.py crypto_policy.py Dockerfile .dockerignore .gitignore /app/
 COPY static/ /app/static/
 COPY tests/ /app/tests/
 COPY cloudflare/ /app/cloudflare/
 COPY README.md WHITEPAPER.md LICENSE NOTICE TRADEMARK.md AUTHORS /app/
 COPY WHITEPAPER.md LICENSE NOTICE TRADEMARK.md AUTHORS /app/docs/
+COPY docs/crypto-inventory.md /app/docs/
 
 RUN useradd --system --uid 10001 --home /nonexistent --shell /usr/sbin/nologin szlaban
 USER 10001

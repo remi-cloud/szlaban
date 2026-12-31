@@ -24,9 +24,13 @@ Wskaźnik odporności 0–100 według jawnego wzoru i układa plan sprzątania.
 
 ## Uruchomienie
 
-### Python (bez instalowania czegokolwiek, wystarczy Python ≥ 3.9)
+### Python (Python ≥ 3.9)
+
+Skan ERC-20 działa na samej bibliotece standardowej. Magazyn Blue Team (pułapki, IP trafień)
+wymaga PyNaCl i libsodium; bez `SZLABAN_MASTER_KEY` te dane zostają tylko w RAM.
 
 ```
+pip3 install -r requirements.txt   # PyNaCl; w systemie musi być libsodium
 python3 server.py              # http://127.0.0.1:8080
 PORT=9000 python3 server.py    # inny port
 ```
@@ -56,6 +60,10 @@ użytkownik bez uprawnień i ma HEALTHCHECK na `/healthz`.
 | `SOURCE_URL` | `/source.tar.gz` | link do kodu w stopce (np. repozytorium) |
 | `DATA_DIR` | `<tmp>/szlaban-data` | gdzie Blue Team zapisuje pułapki i trafienia (`blueteam.json`); ustaw na trwały dysk |
 | `BINANCE_API_BASE` | `https://api.binance.com` | adres API Binance dla relay (testy) |
+| `SZLABAN_MASTER_KEY` | – | 32 bajty, base64. Szyfruje magazyn Blue Team (AEAD) i wyprowadza klucz HMAC. **Wymagany na Renderze przed zapisem na dysk.** Generowanie i kopia papierowa: `python3 szcrypto.py generate` |
+| `SZLABAN_MASTER_KEY_ID` | `1` | identyfikator bieżącego klucza (przy rotacji zwiększ, np. `2`) |
+| `SZLABAN_MASTER_KEYS_OLD` | – | poprzednie klucze do odczytu w trakcie rotacji: `1:<base64>,…` |
+| `SZLABAN_ENV` | – | `production` = jak na Renderze: bez klucza nie zapisujemy danych Blue Team jawnie |
 
 ## API
 
@@ -112,7 +120,7 @@ i zapamiętywany. **Niezależne narzędzie, niepowiązane z Binance** (patrz [TR
      **nieaktywnymi** wartościami (znacznik `SZLD`), w których „klucze” i „adresy” to aliasy prowadzące
      do adresu pułapki `/t/<id>/…`, obrazek-pluskwa (web bug) i fałszywy endpoint API. Trafienie zapisuje
      tylko: id, czas, User-Agent, IP. Panel otwierasz prywatnym linkiem `…/binance#trap=<id>.<klucz>`
-     (klucz jest w części po `#`, więc nie trafia do logów serwera; na serwerze jest tylko jego SHA-256).
+     (klucz jest w części po `#`, więc nie trafia do logów serwera; na serwerze jest tylko HMAC-SHA512).
      Bez wysyłania e-maili. Prawdziwego kanarka DNS nie da się zrobić na darmowym hostingu – zamiast tego
      jest fałszywy endpoint API.
    - **Wabiki na serwerze („puste aliasy”)**: ścieżki, których szukają skanery (`/.env`, `/.git/config`,
@@ -153,8 +161,56 @@ Podpis zgodny z [rest-api.md „SIGNED … HMAC Keys”](https://github.com/bina
 `binance.me`, `binance.us`, `binance.org`, `bnbchain.org` są oznaczane jako „powiązane – sprawdź w Binance Verify”.
 
 Testy: `node tests/test_detector.js`, `node tests/test_bg_core.js`, `node tests/test_worker.mjs`,
-`python3 -m unittest tests/test_relay.py tests/test_re.py tests/test_blueteam.py` (syntetyczne,
+`python3 -m unittest tests/test_relay.py tests/test_re.py tests/test_blueteam.py tests/test_szcrypto.py` (syntetyczne,
 nieszkodliwe próbki), a e2e w przeglądarce: `node tests/e2e_binance.js` (playwright-core).
+
+## Sekrety, AEAD i HMAC
+
+Szlaban **nie ma kont użytkowników, haseł ani PIN-ów** — Argon2id nie jest używany.
+Klucz tajny Binance **nigdy nie trafia na serwer**: podpis HMAC-SHA256 powstaje w przeglądarce
+i nie jest zmieniany (tego wymaga API Binance). Relay widzi klucz API i gotowy podpis tylko w RAM.
+
+Na dysku (`DATA_DIR/blueteam.json`) lądują wyłącznie dane Blue Team: etykiety pułapek, weryfikatory
+kluczy podglądu, trafienia z pełnym IP. Te rekordy są szyfrowane **XChaCha20-Poly1305-IETF**
+(libsodium / PyNaCl): losowy nonce 24 B przy każdym zapisie, associated data wiąże szyfrogram
+z id pułapki i wersją klucza. Źródło klucza danych jest wymienne (`KeyProvider`): teraz
+`EnvKeyProvider` czyta `SZLABAN_MASTER_KEY`; później można podłączyć KMS przez envelope encryption
+(odszyfrowanie DEK kluczem KEK), bez zmiany formatu — każdy szyfrogram i każdy MAC niosą `kid`.
+Klucz AEAD i klucz HMAC-SHA512 są wyprowadzane z klucza danych przez `crypto_kdf` w dwóch różnych
+kontekstach (`SZLAEAD1` / `SZLAHMAC`). Każdy szyfrogram ma nagłówek `v1:xc20p:k<kid>`, każdy MAC
+`v1:hs512:k<kid>:…`; nieznana wersja lub algorytm są odrzucane. XChaCha20-Poly1305 (klucz 256-bit),
+HMAC-SHA512 i Argon2id są już wystarczające wobec ataku Grovera. Inwentarz i ocena ryzyka
+kwantowego: [docs/crypto-inventory.md](docs/crypto-inventory.md). Wybór algorytmów: wyłącznie
+`crypto_policy.py`. Szlaban nie ma własnych podpisów asymetrycznych ani wymiany kluczy (TLS jest
+po stronie Cloudflare/Render/Binance). Klucz podglądu pułapki
+jest wysokiej entropii; na serwerze jest HMAC-SHA512, nie zwykły SHA-256. Stare pliki jawne i stare
+skróty SHA-256 są migrowane przy odczycie / pierwszym udanym podglądzie.
+
+**Kopia papierowa klucza.** Wygeneruj klucz lokalnie i przepisz go ręcznie. Nie zapisuj wydruku
+do pliku, czatu ani logu:
+
+```
+python3 szcrypto.py generate
+```
+
+Polecenie wypisze **raz** na stdout: linię `base64:` (wklejasz do Render jako `SZLABAN_MASTER_KEY`),
+`fingerprint:` (8 znaków hex) oraz formę `paper:` — Crockford base32 w grupach po 4 znaki, z sumą
+kontrolną. Przepisz `paper` i `fingerprint` na kartkę. Żeby odtworzyć klucz:
+
+```
+python3 szcrypto.py restore
+```
+
+Wklej formę papierową (i fingerprint, jeśli go masz). `restore` sprawdza sumę kontrolną i odcisk;
+literówka kończy się błędem i **nie** wypisuje klucza. Po udanym restore ustaw zmienną na Renderze.
+
+**Render — przed scaleniem do `main`:** ustaw `SZLABAN_MASTER_KEY` (base64 z `generate`).
+Bez tej zmiennej produkcja **nie zapisze** magazynu Blue Team jawnie; reszta aplikacji działa.
+Rotacja: dopisz stary klucz do `SZLABAN_MASTER_KEYS_OLD`, ustaw nowy `SZLABAN_MASTER_KEY` i
+`SZLABAN_MASTER_KEY_ID`, wdróż, potem `DATA_DIR=… python3 szcrypto.py reencrypt`. Stare HMAC
+działają, dopóki stary klucz jest na liście OLD; przy następnym podglądzie pułapki HMAC przechodzi
+na nowy kid. Nie usuwaj starego klucza, dopóki wszystkie pułapki nie zostały otwarte albo świadomie
+porzucone.
 
 ## Licencja
 
@@ -177,8 +233,10 @@ published formula, profiles every spender (contract/EOA/EIP-7702, contract age, 
 draws a timeline of forgotten unlimited approvals and builds an ordered cleanup plan.
 **Read-only:** no wallet connection, no keys, no transactions.
 
-Run with `python3 server.py` (Python ≥ 3.9, standard library only) or with Docker:
-`docker build -t szlaban . && docker run --rm -p 8080:8080 szlaban`, then open http://127.0.0.1:8080.
+Run with `pip3 install -r requirements.txt && python3 server.py` (Python ≥ 3.9; PyNaCl + libsodium
+for the encrypted Blue Team store) or with Docker:
+`docker build -t szlaban . && docker run --rm -p 8080:8080 -e SZLABAN_MASTER_KEY="$(openssl rand -base64 32)" szlaban`, then open http://127.0.0.1:8080.
+Set `SZLABAN_MASTER_KEY` on Render **before** merging to `main`. Generate it with `python3 szcrypto.py generate`, copy the paper form and fingerprint by hand, and restore later with `python3 szcrypto.py restore` (checksum and fingerprint catch typos). Do not save the printed backup to a file or log. There are no user passwords (Argon2id is unused). Binance API secrets stay in the browser; Binance request signatures remain HMAC-SHA256.
 The API is described above, and the method, formula, data sources, threat model and limitations are
 in [WHITEPAPER.md](WHITEPAPER.md).
 
@@ -206,7 +264,8 @@ seed/key/2FA harvesting, Telegram bot tokens and webhooks, obfuscation and looka
 zip-bomb and path-traversal protection, rate-limited). **Honeytokens**: decoy `binance_api_keys.txt` and
 `seed_backup.txt` with fake, non-functional values (marker `SZLD`) whose "keys" and "addresses" are aliases
 pointing to a canary URL, plus a web bug and a fake API endpoint; a hit records only token id, time,
-User-Agent and IP, viewed via a private `#trap=` link (no e-mail). **Server decoys**: 34 paths scanners
+User-Agent and IP, viewed via a private `#trap=` link (no e-mail). Trap metadata and hit IPs are
+encrypted at rest (libsodium AEAD); the view key is stored only as HMAC-SHA512. **Server decoys**: 34 paths scanners
 probe (`/.env`, `/.git/config`, `/wp-login.php`, …) return plausible but inert `SZLD` content, rate-limited
 with a small bounded tarpit, and a **hardening report** compares what a static scan of the public frontend
 reveals (no secrets) with decoy hits. Source stays fully public (AGPL); nothing is obfuscated. The free

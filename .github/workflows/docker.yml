@@ -13,25 +13,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Offline unit tests (detector, HMAC, i18n, relay, Cloudflare Worker, RE, Blue Team)
+      - name: Offline unit tests (detector, HMAC, i18n, relay, Cloudflare Worker, RE, Blue Team, AEAD)
         run: |
           node --version
           node tests/test_detector.js
           node tests/test_bg_core.js
           node tests/test_worker.mjs
-          python3 -m unittest -v tests/test_relay.py tests/test_re.py tests/test_blueteam.py
+          python3 -m pip install -r requirements.txt
+          python3 -m unittest -v tests/test_relay.py tests/test_re.py tests/test_blueteam.py tests/test_szcrypto.py
       - name: Build image
         run: docker build -t szlaban:ci .
       - name: Run container
         run: |
-          docker run -d --name szlaban -p 8080:8080 szlaban:ci
+          KEY=$(openssl rand -base64 32)
+          docker run -d --name szlaban -p 8080:8080 -e SZLABAN_MASTER_KEY="$KEY" -e SZLABAN_MASTER_KEY_ID=1 szlaban:ci
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 2; done
       - name: API tests
         run: BASE=http://127.0.0.1:8080 bash tests/test_api.sh
       - name: No secrets in logs
         run: |
           if docker logs szlaban 2>&1 | grep -E 'TESTKEY|signature='; then echo "secret leaked to logs"; exit 1; fi
-          echo "OK: no API keys or signatures in container logs"
+          if docker logs szlaban 2>&1 | grep -E 'SZLABAN_MASTER_KEY='; then echo "master key leaked to logs"; exit 1; fi
+          echo "OK: no API keys, signatures or master key in container logs"
       - name: Container logs
         if: always()
         run: docker logs szlaban || true

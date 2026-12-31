@@ -13,3 +13,7 @@ services:
         value: "1"
       - key: SOURCE_URL
         value: https://github.com/remi-cloud/szlaban
+      - key: SZLABAN_MASTER_KEY
+        sync: false
+      - key: SZLABAN_MASTER_KEY_ID
+        value: "1"

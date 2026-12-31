@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Robi (@robi44610)
-"""server.py - serwer www Szlaban (audyt zgod ERC-20) (tylko biblioteka standardowa Pythona 3).
+"""server.py - serwer www Szlaban (audyt zgod ERC-20). Skan: biblioteka standardowa; Blue Team at rest: libsodium.
 
 TYLKO ODCZYT: serwer nie zna kluczy, nie laczy sie z portfelem i nie wysyla transakcji.
 Uruchomienie:  python3 server.py            (domyslnie 0.0.0.0:8080, zmienna PORT)
@@ -41,19 +41,22 @@ import mdlite  # noqa: E402
 import binance_relay  # noqa: E402
 import re_static  # noqa: E402
 import blueteam  # noqa: E402
+import szcrypto  # noqa: E402
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DOC_DIRS = [os.path.join(APP_DIR, "docs"), APP_DIR]
 SOURCE_URL = os.environ.get("SOURCE_URL", "/source.tar.gz")
 # Pliki wchodzace do /source.tar.gz (AGPL sekcja 13 - kod tej instancji dla uzytkownikow sieci)
-SOURCE_FILES = ["server.py", "scanner.py", "forensics.py", "mdlite.py", "zgody.py", "binance_relay.py", "re_static.py", "blueteam.py", "Dockerfile",
+SOURCE_FILES = ["server.py", "scanner.py", "forensics.py", "mdlite.py", "zgody.py", "binance_relay.py", "re_static.py", "blueteam.py", "szcrypto.py",
+                "crypto_policy.py", "requirements.txt", "Dockerfile",
                 ".dockerignore", ".gitignore", "README.md", "WHITEPAPER.md", "LICENSE", "NOTICE",
                 "TRADEMARK.md", "AUTHORS", "static/index.html", "static/app.js", "static/style.css",
                 "static/favicon.svg", "tests/e2e.js", "tests/shots.js", "tests/sample.txt", "tests/package.json", "tests/run_e2e.sh",
                 "tests/test_api.sh", "static/binance.html", "static/binance.js", "static/binance.css",
                 "static/bg-i18n.js", "static/bg-detector.js", "static/bg-core.js", "tests/test_detector.js",
                 "tests/test_bg_core.js", "tests/test_relay.py", "tests/test_worker.mjs", "tests/e2e_binance.js",
-                "tests/test_re.py", "tests/test_blueteam.py", "static/bg-blue.js",
+                "tests/test_re.py", "tests/test_blueteam.py", "tests/test_szcrypto.py", "static/bg-blue.js",
+                "docs/crypto-inventory.md",
                 "cloudflare/worker.js", "cloudflare/wrangler.toml", "cloudflare/README.md"]
 _src_cache = {}
 
@@ -518,6 +521,7 @@ def main():
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
     threading.Thread(target=forensics.load_blacklists, daemon=True).start()  # czarne listy w tle
+    szcrypto.startup_check(log)
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
     log("Skaner zgod ERC-20 (tylko odczyt) na http://%s:%d" % (host, port))

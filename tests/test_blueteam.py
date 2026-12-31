@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Robi (@robi44610)
 """Testy Blue Team (pulapki, puste aliasy, raport):  python3 -m unittest tests/test_blueteam.py"""
+import base64
 import json
 import os
 import re
@@ -12,6 +13,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import blueteam as B  # noqa: E402
+import szcrypto  # noqa: E402
+
+TEST_MASTER = base64.b64encode(b"T" * 32).decode("ascii")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "static")
 
@@ -22,7 +26,14 @@ class BlueTeamTests(unittest.TestCase):
         B.DATA_DIR = self.tmp
         B.DATA_FILE = os.path.join(self.tmp, "blueteam.json")
         B._db = None
+        B._store_locked = False
+        B._legacy_plain = False
         B._rate.clear()
+        os.environ["SZLABAN_MASTER_KEY"] = TEST_MASTER
+        os.environ["SZLABAN_MASTER_KEY_ID"] = "1"
+        os.environ.pop("SZLABAN_MASTER_KEYS_OLD", None)
+        szcrypto.set_key_provider(None)
+        szcrypto.reload_keys()
 
     def test_token_lifecycle(self):
         t = B.new_token("Notes\x00 on iPhone", "file")
@@ -30,7 +41,11 @@ class BlueTeamTests(unittest.TestCase):
         self.assertTrue(t["persistent"])
         with open(B.DATA_FILE) as f:
             raw = f.read()
-        self.assertNotIn(t["key"], raw)                       # zapisany tylko skrot klucza
+        self.assertNotIn(t["key"], raw)                       # klucz podgladu nie lezy jawnie
+        self.assertNotIn("203.0.113.7", raw)                  # IP tez nie (plik AEAD)
+        enc = json.loads(raw)
+        self.assertEqual(enc.get("enc"), 1)
+        self.assertNotIn("kh", raw)
         self.assertIsNone(B.view_token(t["id"], "x" * 30))     # zly klucz
         B.record_hit(t["id"], "/restore", "203.0.113.7", "curl/8.0 " + "A" * 500)
         v = B.view_token(t["id"], t["key"])

@@ -13,10 +13,12 @@ Original independent implementation by Robi (@robi44610). Not a fork, copy or de
 any existing product (incl. Revoke.cash, Etherscan Token Approval Checker, Rabby, De.Fi Shield)
 and contains none of their code, graphics or text.
 
-Kod korzysta wyłącznie z biblioteki standardowej Pythona 3 (licencja PSF). Testy e2e używają
-playwright-core (Apache-2.0), instalowanego osobno przez npm – nie jest dołączony do repozytorium.
-The code uses only the Python 3 standard library (PSF License). E2E tests use playwright-core
-(Apache-2.0), installed separately via npm and not bundled.
+Skan ERC-20 korzysta z biblioteki standardowej Pythona 3 (licencja PSF). Magazyn Blue Team
+szyfruje PyNaCl (Apache-2.0) i libsodium (ISC). Testy e2e używają playwright-core (Apache-2.0),
+instalowanego osobno przez npm – nie jest dołączony do repozytorium.
+ERC-20 scan uses the Python 3 standard library (PSF License). The Blue Team store is encrypted
+with PyNaCl (Apache-2.0) and libsodium (ISC). E2E tests use playwright-core (Apache-2.0),
+installed separately via npm and not bundled.
 
 ZEWNĘTRZNE ŹRÓDŁA DANYCH / THIRD-PARTY DATA SOURCES AND APIS
 Dane są pobierane w czasie działania. Repozytorium ani obraz nie zawierają kopii tych danych.

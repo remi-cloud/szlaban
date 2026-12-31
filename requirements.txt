@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# PyNaCl (Apache-2.0) — AEAD XChaCha20-Poly1305-IETF. HMAC-SHA512 and crypto_kdf use system libsodium.
+PyNaCl>=1.5.0,<2

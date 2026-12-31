@@ -166,8 +166,8 @@ różnice, które da się sprawdzić w kodzie albo w publicznej dokumentacji tyc
 - **Wiek kontraktu spendera** z wyszukiwania binarnego `eth_getCode` i **oznaczanie EOA z delegacją EIP-7702**.
 - **Suma bez podwójnego liczenia** (każdy token raz) z opisaną metodą.
 - **Oś czasu ze strefą „zapomnianych” zgód.**
-- **Samodzielny hosting**: jeden kontener, tylko biblioteka standardowa Pythona, bez kluczy API i bez bazy
-  danych. Licencja AGPL-3.0, polski interfejs.
+- **Samodzielny hosting**: jeden kontener, bez kluczy API giełdy i bez bazy danych. Magazyn Blue Team
+  jest szyfrowany libsodium (AEAD). Licencja AGPL-3.0, polski interfejs.
 
 Szlaban obsługuje **mniej** niż te narzędzia: tylko Ethereum mainnet, tylko ERC-20, bez NFT, bez rozpisywania
 zgód wewnątrz Permit2, bez symulacji transakcji i bez monitoringu.
@@ -207,6 +207,8 @@ Kontener działa jako użytkownik bez uprawnień (UID 10001).
   potem usuwane. Nie ma bazy danych.
 - Logi serwera **nie zawierają adresów portfeli, IP ani query stringów**: adresy w ścieżkach są
   maskowane jako `0x…`. Adres IP jest trzymany w pamięci tylko na czas okna limitu (10 min).
+- Pułapki Blue Team zapisują IP trafień w `DATA_DIR`; plik jest szyfrowany AEAD (libsodium).
+  Bez `SZLABAN_MASTER_KEY` nic z tego nie trafia na dysk.
 - Serwer, wykonując skan, ujawnia sprawdzany adres publicznym węzłom RPC i (przez listę tokenów)
   DefiLlama, tak jak każdy portfel czy eksplorator. Te usługi mają własne zasady prywatności.
 - Link `/r/<adres>` zawiera adres. Udostępniaj go świadomie: adresy i zgody są publiczne na blockchainie,
@@ -325,8 +327,8 @@ Verifiable differences:
 - contract age is found via `eth_getCode` binary search, and EIP-7702 delegated EOAs are flagged;
 - the per-token de-duplicated USD total uses a documented method;
 - the timeline has a "forgotten" zone;
-- it is a single self-hostable container using only the Python standard library, with no API keys
-  and no database;
+- it is a single self-hostable container with no exchange API keys and no database; the Blue Team
+  store is encrypted at rest with libsodium AEAD;
 - AGPL-3.0, Polish UI.
 
 Szlaban also covers **less** than those tools: Ethereum mainnet only, ERC-20 only, no NFTs, no Permit2
@@ -361,6 +363,8 @@ The app is read-only and accepts no keys, seed phrases or signatures. Controls:
 - Scan results are kept **in RAM only** for the cache TTL (10 min). There is no database.
 - Logs contain **no wallet addresses, IPs or query strings**. IPs are kept in memory only for the
   rate-limit window.
+- Blue Team trap hits store visitor IPs in `DATA_DIR`; that file is encrypted at rest with libsodium
+  AEAD. Without `SZLABAN_MASTER_KEY` those records stay in RAM only.
 - The scanned address is necessarily disclosed to the RPC providers and, through token lists, to DefiLlama.
 - A `/r/<address>` link contains the address.
 
